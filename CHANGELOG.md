@@ -1,9 +1,5 @@
 See also http://pvp.haskell.org/faq
 
-# 1.2.2.0
-
-* Added `encodeInto` and `encodedLength` for base64 and base64url, and `encodeUnpaddedInto` for base64url: they write the encoded form into a buffer of the caller, such as a `Builder`'s, without allocating a `ByteString`.
-
 # 1.2.1.0
 
 * Bugfix for GHC 9.0.1 memory corruption bug ([#46](https://github.com/haskell/base64-bytestring/pull/46))

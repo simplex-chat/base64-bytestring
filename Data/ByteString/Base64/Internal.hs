@@ -59,7 +59,7 @@ encodeWith !padding !table !bs = withBS bs go
         error "Data.ByteString.Base64.encode: input too long"
       | otherwise = do
         dfp <- mallocByteString (encodedLength slen)
-        fmap (mkBS dfp) $ withForeignPtr dfp $ encodeLoop padding table sptr slen
+        encodeLoop padding table sptr slen (withForeignPtr dfp) (mkBS dfp)
 
 -- | Write the base64 form of a string to a buffer of at least
 -- @'encodedLength' ('B.length' bs)@ bytes, and return the number of
@@ -67,7 +67,7 @@ encodeWith !padding !table !bs = withBS bs go
 encodeIntoWith :: Padding -> EncodeTable -> ByteString -> Ptr Word8 -> IO Int
 encodeIntoWith !padding !table !bs !dptr =
   unsafeUseAsCStringLen bs $ \(sptr, slen) ->
-    encodeLoop padding table (castPtr sptr) slen dptr
+    encodeLoop padding table (castPtr sptr) slen ($ dptr) id
 
 -- | The length of the padded base64 form of a string of the given length,
 -- the size of the buffer for 'encodeInto'.
@@ -77,13 +77,15 @@ encodedLength :: Int -> Int
 encodedLength n = (n + 2) `div` 3 * 4
 {-# INLINE encodedLength #-}
 
-encodeLoop :: Padding -> EncodeTable -> Ptr Word8 -> Int -> Ptr Word8 -> IO Int
-encodeLoop !padding (ET alfaFP encodeTable) !sptr !slen !dptr =
+encodeLoop
+  :: Padding -> EncodeTable -> Ptr Word8 -> Int
+  -> ((Ptr Word8 -> IO a) -> IO a) -> (Int -> a) -> IO a
+encodeLoop !padding (ET alfaFP encodeTable) !sptr !slen withDst result =
         withForeignPtr alfaFP $ \aptr ->
           withForeignPtr encodeTable $ \ep -> do
             let aidx n = peek8 (aptr `plusPtr` n)
                 sEnd = sptr `plusPtr` slen
-                finish !n = return n
+                finish !n = return $ result n
                 fill !dp !sp !n
                   | sp `plusPtr` 2 >= sEnd = complete (castPtr dp) sp n
                   | otherwise = {-# SCC "encode/fill" #-} do
@@ -129,7 +131,8 @@ encodeLoop !padding (ET alfaFP encodeTable) !sptr !slen !dptr =
                         else finish (n + 2)
 
 
-            fill (castPtr dptr) sptr 0
+            withDst (\dptr -> fill (castPtr dptr) sptr 0)
+{-# INLINE encodeLoop #-}
 
 data EncodeTable = ET !(ForeignPtr Word8) !(ForeignPtr Word16)
 
