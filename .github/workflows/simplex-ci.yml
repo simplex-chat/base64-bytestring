@@ -1,0 +1,55 @@
+name: simplex-ci
+
+on:
+  push:
+    branches:
+      - simplex
+  pull_request:
+    branches:
+      - simplex
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GHC_VER: 9.14.2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: 3.16.1.0
+
+      - name: Plan the build
+        run: cabal build --enable-tests --dry-run all
+
+      - name: Restore the cabal store
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-store-${{ runner.os }}-ghc-${{ env.GHC_VER }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-store-${{ runner.os }}-ghc-${{ env.GHC_VER }}-
+
+      - name: Build dependencies
+        run: cabal build --enable-tests --only-dependencies all
+
+      - name: Save the cabal store
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: cabal build --enable-tests all
+
+      - name: Test
+        run: cabal test --enable-tests --test-show-details=direct all
