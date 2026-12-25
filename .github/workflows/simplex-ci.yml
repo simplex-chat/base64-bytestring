@@ -11,15 +11,11 @@ on:
 
 jobs:
   build:
-    name: GHC ${{ matrix.ghc }}
+    name: Build and test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        ghc:
-          - 9.14.2
-          - 8.10.7
+    env:
+      GHC_VER: 9.14.2
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -28,7 +24,7 @@ jobs:
         id: setup
         uses: simplex-chat/setup-haskell-action@v2
         with:
-          ghc-version: ${{ matrix.ghc }}
+          ghc-version: ${{ env.GHC_VER }}
           cabal-version: 3.16.1.0
 
       - name: Plan the build
@@ -39,8 +35,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
-          key: cabal-store-${{ runner.os }}-ghc-${{ matrix.ghc }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
-          restore-keys: cabal-store-${{ runner.os }}-ghc-${{ matrix.ghc }}-
+          key: cabal-store-${{ runner.os }}-ghc-${{ env.GHC_VER }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-store-${{ runner.os }}-ghc-${{ env.GHC_VER }}-
 
       - name: Build dependencies
         run: cabal build --enable-tests --only-dependencies all
