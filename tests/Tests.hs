@@ -9,7 +9,7 @@ import Test.Framework (Test, defaultMain, testGroup)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.Framework.Providers.HUnit (testCase)
 
-import Test.QuickCheck (Arbitrary(..))
+import Test.QuickCheck (Arbitrary(..), Property, ioProperty)
 
 import Control.Monad (liftM)
 import qualified Data.ByteString.Base64          as Base64
@@ -20,8 +20,11 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
 import Data.ByteString.Char8 ()
 import qualified Data.ByteString.Char8 as B
+import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Lazy.Char8 as L
 import Data.String
+import Data.Word (Word8)
+import Foreign.Ptr (Ptr)
 import Test.HUnit hiding (Test)
 
 
@@ -57,6 +60,12 @@ tests =
   , testGroup "unit tests"
     [ base64UrlUnitTests
     , lazyBase64UrlUnitTests
+    ]
+  , testGroup "writer tests"
+    [ testProperty "Base64 encodeInto" $ prop_encodeInto Base64.encode Base64.encodeInto
+    , testProperty "Base64URL encodeInto" $ prop_encodeInto Base64URL.encode Base64URL.encodeInto
+    , testProperty "Base64URL encodeUnpaddedInto" $ prop_encodeInto Base64URL.encodeUnpadded Base64URL.encodeUnpaddedInto
+    , testProperty "encodedLength" $ \bs -> Base64.encodedLength (BS.length bs) == BS.length (Base64.encode bs)
     ]
   ]
   where
@@ -142,6 +151,14 @@ instance Arbitrary ByteString where
 -- arbitrary content
 instance Arbitrary L.ByteString where
   arbitrary = liftM L.pack arbitrary
+
+-- | Writing into a buffer should produce the bytes of the encoder.
+prop_encodeInto
+  :: (ByteString -> ByteString)
+  -> (ByteString -> Ptr Word8 -> IO Int)
+  -> ByteString -> Property
+prop_encodeInto enc encInto bs = ioProperty $
+  fmap (== enc bs) $ BI.createAndTrim (Base64.encodedLength (BS.length bs)) (encInto bs)
 
 -- | Decoding an encoded string should produce the original string.
 genericDecodeEncode

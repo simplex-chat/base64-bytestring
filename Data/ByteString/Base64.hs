@@ -19,6 +19,8 @@
 -- @since 0.1.0.0
 module Data.ByteString.Base64
   ( encode
+  , encodeInto
+  , encodedLength
   , decode
   , decodeLenient
   ) where
@@ -28,11 +30,20 @@ import qualified Data.ByteString as B
 import Data.ByteString.Internal (ByteString(..))
 import Data.Word (Word8)
 import Foreign.ForeignPtr (ForeignPtr)
+import Foreign.Ptr (Ptr)
 
 -- | Encode a string into base64 form.  The result will always be a
 -- multiple of 4 bytes in length.
 encode :: ByteString -> ByteString
 encode s = encodeWith Padded (mkEncodeTable alphabet) s
+
+-- | Write the base64 form of a string to a buffer of at least
+-- @'encodedLength' ('B.length' s)@ bytes, and return the number of
+-- bytes written, the same as 'encode' would produce.
+--
+-- @since 1.2.2.0
+encodeInto :: ByteString -> Ptr Word8 -> IO Int
+encodeInto s = encodeIntoWith Padded (mkEncodeTable alphabet) s
 
 -- | Decode a base64-encoded string. This function strictly follows
 -- the specification in

@@ -14,6 +14,8 @@
 
 module Data.ByteString.Base64.Internal
   ( encodeWith
+  , encodeIntoWith
+  , encodedLength
   , decodeWithTable
   , decodeLenientWithTable
   , mkEncodeTable
@@ -28,6 +30,7 @@ module Data.ByteString.Base64.Internal
 import Data.Bits ((.|.), (.&.), shiftL, shiftR)
 import qualified Data.ByteString as B
 import Data.ByteString.Internal (ByteString(..), mallocByteString)
+import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.Word (Word8, Word16, Word32)
 import Foreign.ForeignPtr (ForeignPtr, withForeignPtr, castForeignPtr)
 import Foreign.Ptr (Ptr, castPtr, minusPtr, plusPtr)
@@ -49,19 +52,38 @@ data Padding = Padded | Don'tCare | Unpadded deriving Eq
 -- | Encode a string into base64 form.  The result will always be a multiple
 -- of 4 bytes in length.
 encodeWith :: Padding -> EncodeTable -> ByteString -> ByteString
-encodeWith !padding (ET alfaFP encodeTable) !bs = withBS bs go
+encodeWith !padding !table !bs = withBS bs go
   where
     go !sptr !slen
       | slen > maxBound `div` 4 =
         error "Data.ByteString.Base64.encode: input too long"
       | otherwise = do
-        let dlen = (slen + 2) `div` 3 * 4
-        dfp <- mallocByteString dlen
+        dfp <- mallocByteString (encodedLength slen)
+        fmap (mkBS dfp) $ withForeignPtr dfp $ encodeLoop padding table sptr slen
+
+-- | Write the base64 form of a string to a buffer of at least
+-- @'encodedLength' ('B.length' bs)@ bytes, and return the number of
+-- bytes written.
+encodeIntoWith :: Padding -> EncodeTable -> ByteString -> Ptr Word8 -> IO Int
+encodeIntoWith !padding !table !bs !dptr =
+  unsafeUseAsCStringLen bs $ \(sptr, slen) ->
+    encodeLoop padding table (castPtr sptr) slen dptr
+
+-- | The length of the padded base64 form of a string of the given length,
+-- the size of the buffer for 'encodeInto'.
+--
+-- @since 1.2.2.0
+encodedLength :: Int -> Int
+encodedLength n = (n + 2) `div` 3 * 4
+{-# INLINE encodedLength #-}
+
+encodeLoop :: Padding -> EncodeTable -> Ptr Word8 -> Int -> Ptr Word8 -> IO Int
+encodeLoop !padding (ET alfaFP encodeTable) !sptr !slen !dptr =
         withForeignPtr alfaFP $ \aptr ->
           withForeignPtr encodeTable $ \ep -> do
             let aidx n = peek8 (aptr `plusPtr` n)
                 sEnd = sptr `plusPtr` slen
-                finish !n = return $ mkBS dfp n
+                finish !n = return n
                 fill !dp !sp !n
                   | sp `plusPtr` 2 >= sEnd = complete (castPtr dp) sp n
                   | otherwise = {-# SCC "encode/fill" #-} do
@@ -107,7 +129,7 @@ encodeWith !padding (ET alfaFP encodeTable) !bs = withBS bs go
                         else finish (n + 2)
 
 
-            withForeignPtr dfp (\dptr -> fill (castPtr dptr) sptr 0)
+            fill (castPtr dptr) sptr 0
 
 data EncodeTable = ET !(ForeignPtr Word8) !(ForeignPtr Word16)
 
